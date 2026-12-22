@@ -51,7 +51,7 @@ export PIXELFIRM_STORE_PASSWORD=...
 export PIXELFIRM_KEY_ALIAS=...      # default: pixelfirm
 ```
 
-Every push to `main` builds an APK in GitHub Actions. Pushing a tag like `v2.1.0` publishes a GitHub Release with the APK attached. To sign CI builds with your own key, add the repository secrets `KEYSTORE_BASE64` (`base64 -w0 release.keystore`) and `KEYSTORE_PASSWORD`.
+Every push to `main` builds an APK in GitHub Actions. Pushing a tag like `v1.0.0` publishes a GitHub Release with the APK attached. To sign CI builds with your own key, add the repository secrets `KEYSTORE_BASE64` (`base64 -w0 release.keystore`) and `KEYSTORE_PASSWORD`.
 
 ## How it works
 

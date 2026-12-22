@@ -178,7 +178,11 @@ fun WatchScreen(vm: AppViewModel) {
             item {
                 Spacer(Modifier.height(8.dp))
                 GroupCard(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                    Text("PixelFirm 2.0", style = MaterialTheme.typography.titleMedium)
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    val version = remember {
+                        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
+                    }
+                    Text("PixelFirm $version".trim(), style = MaterialTheme.typography.titleMedium)
                     Text("Reads Google's public pages and its check-in service. Never installs anything. Downloads go to Downloads/PixelFirm; sideload OTAs from recovery with adb sideload.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
