@@ -1,0 +1,2 @@
+-keep class com.pixelfirm.core.** { *; }
+-dontwarn java.lang.invoke.StringConcatFactory
