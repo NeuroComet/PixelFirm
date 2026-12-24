@@ -26,7 +26,12 @@
 - A dashboard for your own phone: build, security and vendor patch levels, bootloader, baseband, active slot, Play system update version, and which channel you're on (Stable, Beta or Canary)
 - A watchlist that can hold any Pixel, plus extra fingerprints to probe
 - Background checks every 1–24 hours, with an optional Wi-Fi-only setting. You're notified only about builds that are actually new
-- Downloads go to `Downloads/PixelFirm`, with checksums, OTA changelogs and sideload instructions
+- Downloads go to `Downloads/PixelFirm` and are **automatically verified against Google's SHA-256** when they finish. OTA changelogs and sideload instructions are included too
+- A **Quick Settings tile** ("Check firmware") that runs a check from anywhere and reports the result as a notification
+- **Search** across every build: by build ID, month, carrier or Android version
+- **Share a Markdown report** of your device and every channel, ready to paste into a GitHub issue, Reddit or Discord
+- **App update alerts**: PixelFirm checks this repository's Releases for new versions of itself
+- All sources are checked in parallel, and there's a themed icon for Android 13+
 - A Material 3 Expressive interface in Jetpack Compose, with dynamic color and dark mode
 
 ## Install

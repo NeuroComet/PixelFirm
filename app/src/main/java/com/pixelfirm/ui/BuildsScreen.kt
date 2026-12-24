@@ -20,6 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,6 +80,7 @@ fun BuildsScreen(vm: AppViewModel) {
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     val all = device?.let { vm.report?.forDevice(it, null) }.orEmpty()
@@ -85,7 +91,8 @@ fun BuildsScreen(vm: AppViewModel) {
             3 -> it.source.startsWith("beta")
             4 -> it.isCarrier
             else -> true
-        }
+        } && (query.isBlank() || listOfNotNull(it.buildId, it.channel, it.carrier, it.androidVersion, it.dateLabel, it.label)
+            .any { f -> f.contains(query.trim(), ignoreCase = true) })
     }
     val groups = shown.groupBy { majorOf(it) }
     val current = BuildId.parse(vm.device.buildId)
@@ -139,6 +146,18 @@ fun BuildsScreen(vm: AppViewModel) {
                     }
                 }
             }
+            item(key = "search") {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Search build, month, carrier…") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") }
+                    },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                )
+            }
             item(key = "filters") {
                 // Connected button group: Expressive's replacement for segmented buttons.
                 Row(
@@ -185,7 +204,7 @@ fun BuildsScreen(vm: AppViewModel) {
                         }
                     }
                 }
-                shown.isEmpty() -> item { EmptyNote("Nothing matches this filter.") }
+                shown.isEmpty() -> item { EmptyNote(if (query.isNotBlank()) "No builds match “${query.trim()}”." else "Nothing matches this filter.") }
             }
             groups.forEach { (major, list) ->
                 stickyHeader(key = "h$major") {

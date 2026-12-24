@@ -48,6 +48,7 @@ public final class Store {
     public static final String F_BULLETIN = "src_bulletin";
     public static final String F_SYSTEM = "src_system";
     public static final String F_UNMETERED = "unmetered_only";
+    public static final String F_SELF_UPDATE = "self_update";
 
     // ---- watchlist ----
     public Set<String> watchedDevices() {
@@ -143,18 +144,58 @@ public final class Store {
     }
 
     // ---- last report ----
-    public void saveReport(Checker.Report r) {
+    /** The last report lives in a file: it can hold thousands of builds, too big for preferences. */
+    private java.io.File reportFile() { return new java.io.File(ctx.getFilesDir(), "report.json"); }
+
+    public synchronized void saveReport(Checker.Report r) {
         try {
-            SharedPreferences.Editor ed = sp.edit().putString("report", toJson(r).toString());
+            byte[] data = toJson(r).toString().getBytes("UTF-8");
+            java.io.File tmp = new java.io.File(ctx.getFilesDir(), "report.json.tmp");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
+            try { out.write(data); out.getFD().sync(); } finally { out.close(); }
+            if (!tmp.renameTo(reportFile())) throw new java.io.IOException("rename failed");
+            SharedPreferences.Editor ed = sp.edit().remove("report");
             if (!r.catalog.isEmpty()) ed.putString("catalog", new JSONObject(r.catalog).toString());
             ed.apply();
-        } catch (JSONException ignored) { }
+        } catch (JSONException | java.io.IOException ignored) { }
     }
 
-    public Checker.Report loadReport() {
-        String s = sp.getString("report", null);
+    public synchronized Checker.Report loadReport() {
+        String s = null;
+        java.io.File f = reportFile();
+        if (f.exists()) {
+            try {
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                try { s = new String(com.pixelfirm.core.Http.readAll(in), "UTF-8"); } finally { in.close(); }
+            } catch (java.io.IOException ignored) { }
+        }
+        if (s == null) s = sp.getString("report", null); // reports saved by 1.0
         if (s == null) return null;
         try { return fromJson(new JSONObject(s)); } catch (JSONException e) { return null; }
+    }
+
+    // ---- downloads awaiting SHA-256 verification: download id -> expected hash ----
+    public void expectHash(long downloadId, String sha256, String title) {
+        sp.edit().putString("dl_" + downloadId, sha256 + "|" + title).apply();
+    }
+
+    public boolean hasExpectedHash(long downloadId) {
+        return sp.contains("dl_" + downloadId);
+    }
+
+    /** Returns {sha256, title} and forgets it, or null if this download isn't being verified. */
+    public String[] takeExpectedHash(long downloadId) {
+        String[] v = peekExpectedHash(downloadId);
+        if (v != null) sp.edit().remove("dl_" + downloadId).apply();
+        return v;
+    }
+
+    /** Returns {sha256, title} without forgetting it. */
+    public String[] peekExpectedHash(long downloadId) {
+        String v = sp.getString("dl_" + downloadId, null);
+        if (v == null) return null;
+        int bar = v.indexOf('|');
+        return bar < 0 ? new String[]{v, ""} : new String[]{v.substring(0, bar), v.substring(bar + 1)};
     }
 
     static JSONObject toJson(Checker.Report r) throws JSONException {
@@ -201,6 +242,13 @@ public final class Store {
         }
         o.put("errors", new JSONArray(r.errors));
         o.put("sources", new JSONArray(r.checkedSources));
+        if (r.appUpdate != null) {
+            com.pixelfirm.core.AppUpdate.Info a = r.appUpdate;
+            JSONObject j = new JSONObject();
+            j.put("tag", a.tag); j.put("ver", a.version); j.put("name", a.name); j.put("page", a.pageUrl);
+            j.put("apk", a.apkUrl); j.put("notes", a.notes); j.put("newer", a.newer); j.put("err", a.error);
+            o.put("app", j);
+        }
         return o;
     }
 
@@ -262,6 +310,13 @@ public final class Store {
         for (int i = 0; er != null && i < er.length(); i++) r.errors.add(er.getString(i));
         JSONArray so = o.optJSONArray("sources");
         for (int i = 0; so != null && i < so.length(); i++) r.checkedSources.add(so.getString(i));
+        JSONObject ap = o.optJSONObject("app");
+        if (ap != null) {
+            com.pixelfirm.core.AppUpdate.Info a = new com.pixelfirm.core.AppUpdate.Info();
+            a.tag = s(ap, "tag"); a.version = s(ap, "ver"); a.name = s(ap, "name"); a.pageUrl = s(ap, "page");
+            a.apkUrl = s(ap, "apk"); a.notes = s(ap, "notes"); a.newer = ap.optBoolean("newer"); a.error = s(ap, "err");
+            r.appUpdate = a;
+        }
         return r;
     }
 

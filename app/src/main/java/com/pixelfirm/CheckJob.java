@@ -10,6 +10,8 @@ import android.content.Context;
 /** Periodic background check across every channel. */
 public class CheckJob extends JobService {
     static final int JOB_ID = 4201;
+    static final int JOB_ID_NOW = 4202;
+    static final String EXTRA_MANUAL = "manual";
     private volatile Thread worker;
 
     @Override
@@ -18,7 +20,10 @@ public class CheckJob extends JobService {
             @Override
             public void run() {
                 try {
-                    Engine.runCheck(getApplicationContext(), null);
+                    Engine.Outcome o = Engine.runCheck(getApplicationContext(), null);
+                    if (params.getExtras().getBoolean(EXTRA_MANUAL, false)) {
+                        Notifier.notifySummary(getApplicationContext(), o);
+                    }
                 } catch (Throwable ignored) {
                     // never crash the job
                 }
@@ -34,6 +39,18 @@ public class CheckJob extends JobService {
         Thread t = worker;
         if (t != null) t.interrupt();
         return true;
+    }
+
+    /** Runs one check as soon as there's a network, then reports the result (Quick Settings tile). */
+    public static void runNow(Context ctx) {
+        JobScheduler js = (JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        if (js == null) return;
+        android.os.PersistableBundle extras = new android.os.PersistableBundle();
+        extras.putBoolean(EXTRA_MANUAL, true);
+        js.schedule(new JobInfo.Builder(JOB_ID_NOW, new ComponentName(ctx, CheckJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setExtras(extras)
+                .build());
     }
 
     public static void schedule(Context ctx) {

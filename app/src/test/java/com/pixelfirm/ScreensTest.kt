@@ -76,6 +76,9 @@ class ScreensTest {
             latest[SystemNotes.PLAY_STORE] = SystemNotes.Entry().apply { product = SystemNotes.PLAY_STORE; version = "54.3"; date = "2026-11-30" }
             latest[SystemNotes.WEBVIEW] = SystemNotes.Entry().apply { product = SystemNotes.WEBVIEW; version = "160"; date = "2026-12-09" }
         }
+        r.appUpdate = com.pixelfirm.core.AppUpdate.Info().apply {
+            tag = "v1.2.0"; version = "1.2.0"; newer = true; pageUrl = "https://github.com/NeuroComet/PixelFirm/releases/tag/v1.2.0"
+        }
         st.saveReport(r)
         val now = System.currentTimeMillis()
         st.addHistory(listOf(

@@ -22,6 +22,17 @@ public final class Engine {
 
     public static final int OK = 1, UPDATE = 2, TEST = 3, WARN = 4, ERROR = 5, NEUTRAL = 0;
 
+    /** GitHub repository that publishes PixelFirm releases (change this in a fork). */
+    public static final String GITHUB_REPO = "NeuroComet/PixelFirm";
+
+    public static String installedVersion(Context ctx) {
+        try {
+            return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public static final class ChannelStatus {
         public String title;
         public int level;
@@ -74,7 +85,9 @@ public final class Engine {
             Set<String> known = new LinkedHashSet<String>();
             if (prev != null) for (Release r : prev.releases) known.add(r.device);
             Outcome out = new Outcome();
-            out.report = Checker.run(cfg, p);
+            com.pixelfirm.core.AppUpdate.Request self = st.flag(Store.F_SELF_UPDATE, true)
+                    ? new com.pixelfirm.core.AppUpdate.Request(GITHUB_REPO, installedVersion(ctx)) : null;
+            out.report = Checker.run(cfg, p, self);
             st.saveReport(out.report);
 
             Set<String> seen = st.seen();
@@ -145,6 +158,14 @@ public final class Engine {
                     + (r.bulletins.pixelCveCount > 0 ? " · " + r.bulletins.pixelCveCount + " Pixel-specific CVEs" : "");
             e.url = r.bulletins.pixelUrl;
             m.put("bulletin|" + r.bulletins.pixelMonth, e);
+        }
+        if (r.appUpdate != null && r.appUpdate.newer) {
+            Store.Event e = new Store.Event();
+            e.time = now;
+            e.title = "PixelFirm " + r.appUpdate.version + " is available";
+            e.text = "A new version of this app is on GitHub";
+            e.url = r.appUpdate.pageUrl;
+            m.put("app|" + r.appUpdate.tag, e);
         }
         if (r.systemNotes != null) {
             for (SystemNotes.Entry n : r.systemNotes.latest.values()) {

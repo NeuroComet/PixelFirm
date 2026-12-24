@@ -84,6 +84,15 @@ public class CoreTest {
             rp.invoke(null, resp.toByteArray(), r);
             check(r.updateAvailable && r.url.endsWith(".zip") && "Android 17".equals(r.title) && r.settingCount == 4, "response parse: " + r.updateSettings + " count=" + r.settingCount);
         }
+        // GitHub release parsing + version comparison
+        String rel = "{\"url\":\"https://api.github.com/x\",\"html_url\":\"https://github.com/NeuroComet/PixelFirm/releases/tag/v1.2.0\",\"tag_name\":\"v1.2.0\",\"name\":\"PixelFirm 1.2\",\"author\":{\"html_url\":\"https://github.com/NeuroComet\"},\"body\":\"Line one\\n- \\\"quoted\\\" \\u00e9\",\"assets\":[{\"browser_download_url\":\"https://github.com/NeuroComet/PixelFirm/releases/download/v1.2.0/PixelFirm-v1.2.0.apk\"}]}";
+        AppUpdate.Info ai = new AppUpdate.Info();
+        java.lang.reflect.Method ap = AppUpdate.class.getDeclaredMethod("parse", String.class, AppUpdate.Info.class);
+        ap.setAccessible(true); ap.invoke(null, rel, ai);
+        check("1.2.0".equals(ai.version) && ai.pageUrl.endsWith("/v1.2.0") && ai.apkUrl.endsWith(".apk"), "github release parse " + ai.version + " " + ai.pageUrl);
+        check("Line one\n- \"quoted\" \u00e9".equals(ai.notes), "github notes unescape: " + ai.notes);
+        check(AppUpdate.isNewer("1.2.0", "1.1") && !AppUpdate.isNewer("1.1.0", "1.1") && !AppUpdate.isNewer("1.0", "1.1") && AppUpdate.isNewer("1.10", "1.9"), "version compare");
+
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILURES");
     }
 }

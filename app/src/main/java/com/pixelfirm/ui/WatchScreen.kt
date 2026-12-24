@@ -64,6 +64,7 @@ private val BACKGROUND = listOf(
     Toggle(Store.F_AUTO, "Automatic checks", "Runs on Android's job scheduler", true, true),
     Toggle(Store.F_UNMETERED, "Wi-Fi only", "Skip background checks on mobile data", false, true),
     Toggle(Store.F_NOTIFY, "Notifications", "Alert when something new appears", true),
+    Toggle(Store.F_SELF_UPDATE, "PixelFirm updates", "Check GitHub for new versions of this app", true),
 )
 private val SOURCES = listOf(
     Toggle(Store.F_STABLE, "Full OTA images", "developers.google.com/android/ota", true),
@@ -183,7 +184,19 @@ fun WatchScreen(vm: AppViewModel) {
                         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
                     }
                     Text("PixelFirm $version".trim(), style = MaterialTheme.typography.titleMedium)
-                    Text("Reads Google's public pages and its check-in service. Never installs anything. Downloads go to Downloads/PixelFirm; sideload OTAs from recovery with adb sideload.",
+                    vm.report?.appUpdate?.let { up ->
+                        Text(
+                            when {
+                                up.newer -> "Version ${up.version} is available on GitHub"
+                                up.error != null -> "Couldn't check for app updates"
+                                up.version != null -> "Up to date"
+                                else -> "No releases published yet"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (up.newer) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text("Reads Google's public pages and its check-in service. Never installs anything. Downloads go to Downloads/PixelFirm and are checked against Google's SHA-256; sideload OTAs from recovery with adb sideload. Add the “Check firmware” Quick Settings tile to check from anywhere.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -45,6 +45,38 @@ public final class Notifier {
         return b;
     }
 
+    /** Result of a check the user asked for: always posts, even when nothing is new. */
+    public static void notifySummary(Context ctx, Engine.Outcome o) {
+        if (!o.events.isEmpty()) {
+            if (!new Store(ctx).flag(Store.F_NOTIFY, true)) notify(ctx, o.events); // already posted otherwise
+            return;
+        }
+        DeviceInfo d = DeviceInfo.read(ctx);
+        String target = d.isPixel() ? d.device : null;
+        int news = 0;
+        StringBuilder lines = new StringBuilder();
+        if (target != null) {
+            for (Engine.ChannelStatus s : Engine.statuses(o.report, d, target, true)) {
+                if (s.level == Engine.UPDATE || s.level == Engine.TEST) news++;
+                lines.append(s.title).append(": ").append(s.headline).append('\n');
+            }
+        }
+        Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi = PendingIntent.getActivity(ctx, 2, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String title = news == 0 ? "No new firmware" : news + (news == 1 ? " channel has" : " channels have") + " something newer";
+        Notification.Builder b = builder(ctx)
+                .setSmallIcon(R.drawable.ic_stat).setContentIntent(pi).setAutoCancel(true).setColor(0xFF1A73E8)
+                .setContentTitle(title)
+                .setContentText(o.report.errors.isEmpty() ? "All channels checked" : o.report.errors.size() + " source(s) had trouble")
+                .setStyle(new Notification.BigTextStyle().bigText(lines.toString().trim()));
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        try {
+            nm.notify(4202, b.build());
+        } catch (SecurityException ignored) {
+            // notification permission not granted
+        }
+    }
+
     public static void notify(Context ctx, List<Store.Event> events) {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);

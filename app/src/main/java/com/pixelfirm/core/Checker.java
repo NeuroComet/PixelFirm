@@ -10,6 +10,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /** Runs every enabled channel check and gathers a {@link Report}. */
 public final class Checker {
@@ -41,6 +46,8 @@ public final class Checker {
         public SystemNotes.Info systemNotes;
         public final List<String> errors = new ArrayList<String>();
         public final Set<String> checkedSources = new LinkedHashSet<String>();
+        /** Newest PixelFirm release on GitHub, when newer than the installed app. */
+        public AppUpdate.Info appUpdate;
 
         public List<Release> forDevice(String device, String source) {
             List<Release> out = new ArrayList<Release>();
@@ -91,69 +98,131 @@ public final class Checker {
     };
 
     public static Report run(Config cfg, final Progress p) {
+        return run(cfg, p, null);
+    }
+
+    /** @param appCheck repository + installed version for the self-update check, or null to skip. */
+    public static Report run(Config cfg, final Progress p, final AppUpdate.Request appCheck) {
         Report rep = new Report();
         rep.startedAt = System.currentTimeMillis();
-        Map<String, String> cookie = new HashMap<String, String>();
+        final Map<String, String> cookie = new HashMap<String, String>();
         cookie.put("Cookie", ImagesPageParser.TOS_COOKIE);
+        final Config c = cfg;
 
-        if (cfg.stableOta) {
-            step(p, "Full OTA images");
-            try {
-                String html = Http.get(ImagesPageParser.OTA_URL, cookie);
-                Map<String, ImagesPageParser.DeviceSection> secs =
-                        ImagesPageParser.parse(html, Release.SRC_STABLE_OTA, ImagesPageParser.OTA_URL);
-                if (secs.isEmpty()) rep.errors.add("Full OTA page: no devices found (page layout may have changed)");
-                absorb(rep, secs, cfg.devices);
-                rep.checkedSources.add(Release.SRC_STABLE_OTA);
-            } catch (IOException e) {
-                rep.errors.add("Full OTA page: " + e.getMessage());
+        // Every source is independent, so fetch them concurrently. Each task fills its own
+        // partial report, merged below in a fixed order so results stay deterministic.
+        List<Callable<Report>> tasks = new ArrayList<Callable<Report>>();
+        if (c.stableOta) tasks.add(new Callable<Report>() {
+            @Override public Report call() {
+                return imagesPage(ImagesPageParser.OTA_URL, Release.SRC_STABLE_OTA, "Full OTA page", cookie, c.devices, p);
             }
-        }
-        if (cfg.factory) {
-            step(p, "Factory images");
-            try {
-                String html = Http.get(ImagesPageParser.FACTORY_URL, cookie);
-                Map<String, ImagesPageParser.DeviceSection> secs =
-                        ImagesPageParser.parse(html, Release.SRC_FACTORY, ImagesPageParser.FACTORY_URL);
-                if (secs.isEmpty()) rep.errors.add("Factory page: no devices found (page layout may have changed)");
-                absorb(rep, secs, cfg.devices);
-                rep.checkedSources.add(Release.SRC_FACTORY);
-            } catch (IOException e) {
-                rep.errors.add("Factory page: " + e.getMessage());
+        });
+        if (c.factory) tasks.add(new Callable<Report>() {
+            @Override public Report call() {
+                return imagesPage(ImagesPageParser.FACTORY_URL, Release.SRC_FACTORY, "Factory page", cookie, c.devices, p);
             }
-        }
-        if (cfg.beta) {
-            step(p, "Android Beta for Pixel");
-            BetaCrawler.Result br = BetaCrawler.crawl(cfg.devices,
-                    cfg.betaFactory, new BetaCrawler.Log() {
-                        @Override
-                        public void log(String msg) {
-                            step(p, msg.replace("https://developer.android.com", ""));
-                        }
-                    });
-            rep.releases.addAll(br.releases);
-            rep.errors.addAll(br.errors);
-            rep.checkedSources.add(Release.SRC_BETA_OTA);
-        }
-        if (cfg.probe) {
-            for (Map.Entry<String, CheckinProber.Options> e : cfg.fingerprints.entrySet()) {
-                step(p, "Google OTA server: " + shortFp(e.getKey()));
-                rep.probes.add(CheckinProber.probe(e.getKey(), e.getValue()));
+        });
+        if (c.beta) tasks.add(new Callable<Report>() {
+            @Override public Report call() {
+                Report r = new Report();
+                step(p, "Android Beta for Pixel");
+                BetaCrawler.Result br = BetaCrawler.crawl(c.devices, c.betaFactory, new BetaCrawler.Log() {
+                    @Override public void log(String msg) { step(p, msg.replace("https://developer.android.com", "")); }
+                });
+                r.releases.addAll(br.releases);
+                r.errors.addAll(br.errors);
+                r.checkedSources.add(Release.SRC_BETA_OTA);
+                return r;
             }
-            rep.checkedSources.add("probe");
+        });
+        if (c.probe) {
+            for (final Map.Entry<String, CheckinProber.Options> e : c.fingerprints.entrySet()) {
+                tasks.add(new Callable<Report>() {
+                    @Override public Report call() {
+                        Report r = new Report();
+                        step(p, "Google OTA server: " + shortFp(e.getKey()));
+                        r.probes.add(CheckinProber.probe(e.getKey(), e.getValue()));
+                        r.checkedSources.add("probe");
+                        return r;
+                    }
+                });
+            }
+            if (c.fingerprints.isEmpty()) rep.checkedSources.add("probe");
         }
-        if (cfg.bulletins) {
-            step(p, "Security bulletins");
-            rep.bulletins = Bulletins.fetch();
-            if (rep.bulletins.error != null) rep.errors.add(rep.bulletins.error);
-        }
-        if (cfg.systemNotes) {
-            step(p, "Google System release notes");
-            rep.systemNotes = SystemNotes.fetch();
-            if (rep.systemNotes.error != null) rep.errors.add("System release notes: " + rep.systemNotes.error);
+        if (c.bulletins) tasks.add(new Callable<Report>() {
+            @Override public Report call() {
+                Report r = new Report();
+                step(p, "Security bulletins");
+                r.bulletins = Bulletins.fetch();
+                if (r.bulletins.error != null) r.errors.add(r.bulletins.error);
+                return r;
+            }
+        });
+        if (c.systemNotes) tasks.add(new Callable<Report>() {
+            @Override public Report call() {
+                Report r = new Report();
+                step(p, "Google System release notes");
+                r.systemNotes = SystemNotes.fetch();
+                if (r.systemNotes.error != null) r.errors.add("System release notes: " + r.systemNotes.error);
+                return r;
+            }
+        });
+
+        if (appCheck != null) tasks.add(new Callable<Report>() {
+            @Override public Report call() {
+                Report r = new Report();
+                r.appUpdate = AppUpdate.check(appCheck);
+                return r;
+            }
+        });
+
+        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Math.min(4, tasks.size())));
+        try {
+            List<Future<Report>> futures = pool.invokeAll(tasks);
+            for (Future<Report> f : futures) {
+                try {
+                    merge(rep, f.get());
+                } catch (ExecutionException e) {
+                    rep.errors.add("Check failed: " + e.getCause());
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            rep.errors.add("Check was interrupted");
+        } finally {
+            pool.shutdownNow();
         }
         rep.finishedAt = System.currentTimeMillis();
         return rep;
+    }
+
+    private static Report imagesPage(String url, String source, String label, Map<String, String> cookie,
+                                     Set<String> devices, Progress p) {
+        Report r = new Report();
+        step(p, label.replace(" page", ""));
+        try {
+            String html = Http.get(url, cookie);
+            Map<String, ImagesPageParser.DeviceSection> secs = ImagesPageParser.parse(html, source, url);
+            if (secs.isEmpty()) r.errors.add(label + ": no devices found (page layout may have changed)");
+            absorb(r, secs, devices);
+            r.checkedSources.add(source);
+        } catch (IOException e) {
+            r.errors.add(label + ": " + e.getMessage());
+        }
+        return r;
+    }
+
+    private static void merge(Report into, Report part) {
+        into.releases.addAll(part.releases);
+        into.probes.addAll(part.probes);
+        for (Map.Entry<String, String> e : part.catalog.entrySet()) {
+            if (!into.catalog.containsKey(e.getKey())) into.catalog.put(e.getKey(), e.getValue());
+        }
+        if (part.bulletins != null) into.bulletins = part.bulletins;
+        if (part.systemNotes != null) into.systemNotes = part.systemNotes;
+        if (part.appUpdate != null) into.appUpdate = part.appUpdate;
+        into.errors.addAll(part.errors);
+        into.checkedSources.addAll(part.checkedSources);
     }
 
     private static void absorb(Report rep, Map<String, ImagesPageParser.DeviceSection> secs, Set<String> devices) {

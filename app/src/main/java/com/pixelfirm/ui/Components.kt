@@ -242,15 +242,15 @@ fun ReleaseSheet(r: Release, vm: AppViewModel, onDismiss: () -> Unit) {
         }
     }
     if (confirm) {
-        DownloadDialog(r.fileName() ?: AppViewModel.guessName(r.url, r.buildId), r.url, onDismiss = { confirm = false }) {
-            vm.download(r.url, "${r.sourceLabel()} ${r.buildId}", r.fileName() ?: AppViewModel.guessName(r.url, r.buildId))
+        DownloadDialog(r.fileName() ?: AppViewModel.guessName(r.url, r.buildId), r.url, verify = r.sha256 != null, onDismiss = { confirm = false }) {
+            vm.download(r.url, "${r.sourceLabel()} ${r.buildId}", r.fileName() ?: AppViewModel.guessName(r.url, r.buildId), r.sha256)
             confirm = false
         }
     }
 }
 
 @Composable
-fun DownloadDialog(name: String, url: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun DownloadDialog(name: String, url: String, verify: Boolean = false, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Download, null) },
@@ -260,7 +260,8 @@ fun DownloadDialog(name: String, url: String, onDismiss: () -> Unit, onConfirm: 
                 Mono(name)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "From ${android.net.Uri.parse(url).host}. Saved to Downloads/PixelFirm. Firmware is usually 1–3 GB, so Wi-Fi is best.",
+                    "From ${android.net.Uri.parse(url).host}. Saved to Downloads/PixelFirm. Firmware is usually 1–3 GB, so Wi-Fi is best." +
+                        if (verify) " When it finishes, PixelFirm checks it against Google's SHA-256." else "",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
@@ -137,6 +138,9 @@ fun OverviewScreen(vm: AppViewModel, onOpenTab: (Int) -> Unit) {
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                report?.appUpdate?.takeIf { it.newer }?.let { up ->
+                    item(key = "appUpdate") { AppUpdateCard(up); Spacer(Modifier.height(8.dp)) }
+                }
                 item(key = "hero") { HeroCard(vm, statuses) }
                 item(key = "device") { Spacer(Modifier.height(8.dp)); DeviceCard(vm) }
                 val target = vm.targetDevice
@@ -191,7 +195,7 @@ fun OverviewScreen(vm: AppViewModel, onOpenTab: (Int) -> Unit) {
                 IconButton(onClick = { onOpenTab(1) }) { Icon(Icons.Rounded.Layers, "Builds") }
                 IconButton(onClick = { onOpenTab(2) }) { Icon(Icons.Rounded.TravelExplore, "Probe") }
                 IconButton(onClick = { vm.copy("Fingerprint", vm.device.fingerprint) }) { Icon(Icons.Rounded.ContentCopy, "Copy fingerprint") }
-                IconButton(onClick = { AppViewModel.share(ctx, statusText(vm, statuses)) }) { Icon(Icons.Rounded.Share, "Share status") }
+                IconButton(onClick = { AppViewModel.share(ctx, reportMarkdown(vm, statuses)) }) { Icon(Icons.Rounded.Share, "Share report") }
             }
         }
     }
@@ -418,9 +422,54 @@ private fun shortName(title: String): String = when {
     else -> title
 }
 
-private fun statusText(vm: AppViewModel, sts: List<Engine.ChannelStatus>): String = buildString {
+/** A Markdown report that pastes cleanly into GitHub issues, Reddit or Discord. */
+private fun reportMarkdown(vm: AppViewModel, sts: List<Engine.ChannelStatus>): String = buildString {
     val d = vm.device
-    append("${d.model} (${d.device}) — ${d.buildId}, patch ${d.securityPatch}\n")
-    sts.forEach { append("• ${it.title}: ${it.headline}\n") }
-    append("via PixelFirm")
+    val r = vm.report
+    append("## ${d.model} (`${d.device}`)\n\n")
+    append("- **Build:** `${d.buildId}` · Android ${d.releaseDisplay}\n")
+    append("- **Security patch:** ${d.securityPatch}")
+    if (d.vendorPatch != null && d.vendorPatch != d.securityPatch) append(" (vendor ${d.vendorPatch})")
+    append("\n")
+    d.playSystemUpdate?.let { append("- **Play system update:** $it\n") }
+    append("- **Channel:** ${d.channelGuess()}\n\n")
+    if (sts.isNotEmpty()) {
+        append("### Channels\n\n")
+        sts.forEach { s ->
+            append("- **${s.title}:** ${s.headline}\n")
+            s.lines.forEach { append("  - $it\n") }
+        }
+        append("\n")
+    }
+    val target = vm.targetDevice
+    if (r != null && target != null) {
+        val latest = r.forDevice(target, com.pixelfirm.core.Release.SRC_STABLE_OTA).take(3)
+        if (latest.isNotEmpty()) {
+            append("### Latest full OTAs\n\n| Build | Android | Released | Variant |\n|---|---|---|---|\n")
+            latest.forEach { append("| `${it.buildId}` | ${it.androidVersion ?: ""} | ${it.dateLabel ?: ""} | ${it.carrier ?: "Worldwide"} |\n") }
+            append("\n")
+        }
+        append("_Checked ").append(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(r.finishedAt)))
+        append(" with [PixelFirm](https://github.com/${Engine.GITHUB_REPO})_\n")
+    }
+}
+
+@Composable
+private fun AppUpdateCard(up: com.pixelfirm.core.AppUpdate.Info) {
+    val ctx = LocalContext.current
+    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            ShapedIcon(Icons.Rounded.SystemUpdate, MaterialShapes.Sunny,
+                StatusColors(MaterialTheme.colorScheme.onTertiaryContainer, MaterialTheme.colorScheme.tertiaryContainer), 44.dp, 22.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("PixelFirm ${up.version} is out", style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text("Get the new version from GitHub", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f))
+            }
+            FilledTonalButton(onClick = { AppViewModel.open(ctx, up.apkUrl ?: up.pageUrl ?: "https://github.com/${Engine.GITHUB_REPO}/releases") },
+                shapes = ButtonDefaults.shapes()) { Text("Update") }
+        }
+    }
 }

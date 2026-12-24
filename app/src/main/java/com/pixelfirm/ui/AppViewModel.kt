@@ -159,7 +159,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (android.os.Build.VERSION.SDK_INT < 33) toast("Copied")
     }
 
-    fun download(url: String, title: String, fileName: String) {
+    /** @param sha256 Google's published checksum; when given, the file is verified after it finishes. */
+    fun download(url: String, title: String, fileName: String, sha256: String? = null) {
         try {
             val dm = getApplication<Application>().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val rq = DownloadManager.Request(Uri.parse(url))
@@ -167,8 +168,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .setDescription("PixelFirm")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "PixelFirm/$fileName")
-            dm.enqueue(rq)
-            toast("Download started")
+            val id = dm.enqueue(rq)
+            if (!sha256.isNullOrBlank()) store.expectHash(id, sha256, title)
+            toast(if (sha256.isNullOrBlank()) "Download started" else "Download started — it'll be checked against Google's SHA-256")
         } catch (e: Exception) {
             toast("Download failed: ${e.message}")
         }
